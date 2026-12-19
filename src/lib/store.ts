@@ -353,6 +353,8 @@ export const store = {
     async createPaymentIntent(): Promise<{
       client_secret: string;
       payment_intent_id: string;
+      /** Amount that will be charged, in cents */
+      amount: number;
     }> {
       return storeApi(`${API_BASE}/carts/payment`, {
         method: "POST",

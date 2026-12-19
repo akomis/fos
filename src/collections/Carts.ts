@@ -1,15 +1,18 @@
 import type { CollectionConfig } from 'payload'
+import { syncCartPaymentIntent, toCents } from '../lib/payments'
 
 export const Carts: CollectionConfig = {
   slug: 'carts',
   admin: {
     group: 'System',
   },
+  // Customers only reach their cart through /api/store/carts, which uses the
+  // Local API and so is not subject to these rules.
   access: {
-    read: () => true,
-    create: () => true,
-    update: () => true,
-    delete: () => true,
+    read: ({ req }) => !!req.user,
+    create: ({ req }) => !!req.user,
+    update: ({ req }) => !!req.user,
+    delete: ({ req }) => !!req.user,
   },
   fields: [
     {
@@ -247,6 +250,14 @@ export const Carts: CollectionConfig = {
         data.total = Math.max(0, subtotal + shippingTotal - discount)
 
         return data
+      },
+    ],
+    afterChange: [
+      async ({ doc, previousDoc, operation }) => {
+        if (operation === 'update' && toCents(doc.total) !== toCents(previousDoc?.total)) {
+          await syncCartPaymentIntent(doc)
+        }
+        return doc
       },
     ],
   },

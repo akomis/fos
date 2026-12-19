@@ -11,6 +11,7 @@ import { fileURLToPath } from "url";
 // Webhooks
 import { paymentIntentFailed } from "./webhooks/paymentIntentFailed";
 import { paymentIntentSucceeded } from "./webhooks/paymentIntentSucceeded";
+import { refundChanged } from "./webhooks/refundChanged";
 
 // Collections
 import { Carts } from "./collections/Carts";
@@ -121,6 +122,10 @@ export default buildConfig({
       webhooks: {
         "payment_intent.succeeded": paymentIntentSucceeded,
         "payment_intent.payment_failed": paymentIntentFailed,
+        // These must also be enabled on the webhook endpoint in Stripe.
+        "charge.refunded": refundChanged,
+        "refund.updated": refundChanged,
+        "refund.failed": refundChanged,
       },
     }),
   ],

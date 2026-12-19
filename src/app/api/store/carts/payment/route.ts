@@ -2,12 +2,8 @@ import { NextResponse } from 'next/server'
 import { getPayloadClient } from '@/lib/payload'
 import { getCartSession } from '@/lib/session'
 import { logger } from '@/lib/logger'
-import Stripe from 'stripe'
-
-const getStripe = () =>
-  new Stripe(process.env.STRIPE_API_KEY!, {
-    apiVersion: '2025-11-17.clover' as Stripe.LatestApiVersion,
-  })
+import { getStripe, isUnusablePaymentIntentError, toCents } from '@/lib/payments'
+import type Stripe from 'stripe'
 
 export async function POST() {
   const log = logger.scope({ operation: 'payment.create', endpoint: '/api/store/carts/payment' })
@@ -51,11 +47,16 @@ export async function POST() {
       return NextResponse.json({ error: 'Cart is empty' }, { status: 400 })
     }
 
+    if (!cart.shippingOption) {
+      log.warn('Cart has no shipping option for payment', { cartId })
+      return NextResponse.json({ error: 'Please select a shipping option' }, { status: 400 })
+    }
+
     // Create or update payment intent
     let paymentIntent: Stripe.PaymentIntent | undefined
 
     // Stripe expects amounts in cents
-    const amountInCents = Math.round((cart.total || 0) * 100)
+    const amountInCents = toCents(cart.total)
 
     log.debug('Calling Stripe API', {
       cartId,
@@ -77,12 +78,7 @@ export async function POST() {
           status: paymentIntent.status,
         })
       } catch (stripeError) {
-        // Handle stale payment intent from different Stripe environment (test vs live)
-        const isResourceMissing =
-          stripeError instanceof Stripe.errors.StripeInvalidRequestError &&
-          stripeError.code === 'resource_missing'
-
-        if (isResourceMissing) {
+        if (isUnusablePaymentIntentError(stripeError)) {
           log.warn('Stale payment intent detected, will create new one', {
             cartId,
             stalePaymentIntentId: cart.stripePaymentIntentId,
@@ -136,6 +132,16 @@ export async function POST() {
       log.debug('Payment intent saved to cart', { cartId, paymentIntentId: paymentIntent.id })
     }
 
+    // Clear an earlier decline so order completion does not mistake it for the
+    // outcome of this attempt.
+    if (cart.paymentStatus === 'failed') {
+      await payload.update({
+        collection: 'carts',
+        id: cartId,
+        data: { paymentStatus: 'pending' },
+      })
+    }
+
     log.info('Payment intent ready', {
       cartId,
       paymentIntentId: paymentIntent.id,
@@ -144,6 +150,7 @@ export async function POST() {
     return NextResponse.json({
       client_secret: paymentIntent.client_secret,
       payment_intent_id: paymentIntent.id,
+      amount: paymentIntent.amount,
     })
   } catch (error) {
     log.error('Failed to create payment intent', {}, error)

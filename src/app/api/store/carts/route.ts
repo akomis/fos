@@ -2,6 +2,28 @@ import { NextRequest, NextResponse } from 'next/server'
 import { getPayloadClient } from '@/lib/payload'
 import { getCartSession, setCartSession, clearCartSession } from '@/lib/session'
 import { logger } from '@/lib/logger'
+import { z } from 'zod'
+
+const addressSchema = z.object({
+  firstName: z.string().max(200).optional(),
+  lastName: z.string().max(200).optional(),
+  address1: z.string().max(500).optional(),
+  city: z.string().max(200).optional(),
+  postalCode: z.string().max(20).optional(),
+  countryCode: z.string().max(2).optional(),
+  phone: z.string().max(30).optional(),
+})
+
+// The only cart fields a customer may set directly. Everything else (items,
+// prices, coupon, totals, payment state) is controlled by the server, and
+// unknown keys are dropped.
+const cartUpdateSchema = z.object({
+  email: z.string().email().optional(),
+  shippingAddress: addressSchema.optional(),
+  billingAddress: addressSchema.optional(),
+  shippingOption: z.number().int().positive().optional(),
+  notes: z.string().max(500).optional(),
+})
 
 // GET /api/store/carts - Retrieve cart from session
 export async function GET() {
@@ -52,17 +74,23 @@ export async function GET() {
           }))
 
         // Update cart with filtered items (this will trigger recalculation via beforeChange hook)
-        cart = await payload.update({
-          collection: 'carts',
-          id: cartId,
-          data: { items: updatedItems },
-          depth: 2,
-        })
+        try {
+          cart = await payload.update({
+            collection: 'carts',
+            id: cartId,
+            data: { items: updatedItems },
+            depth: 2,
+          })
 
-        log.info('Removed sold out items from cart', {
-          cartId,
-          removedCount: unavailableIndices.length,
-        })
+          log.info('Removed sold out items from cart', {
+            cartId,
+            removedCount: unavailableIndices.length,
+          })
+        } catch (updateError) {
+          // The payment intent could not follow the change (Stripe unreachable,
+          // or the cart was just paid). Keep the session and the cart as is.
+          log.error('Failed to remove sold out items from cart', { cartId }, updateError)
+        }
       }
     }
 
@@ -123,12 +151,20 @@ export async function PATCH(request: NextRequest) {
     log.debug('Updating cart', { cartId })
 
     const payload = await getPayloadClient()
-    const data = await request.json()
+    const parsed = cartUpdateSchema.safeParse(await request.json())
+
+    if (!parsed.success) {
+      log.warn('Invalid cart update', {
+        cartId,
+        fields: parsed.error.issues.map((issue) => issue.path.join('.')),
+      })
+      return NextResponse.json({ error: 'Invalid cart details' }, { status: 400 })
+    }
 
     const cart = await payload.update({
       collection: 'carts',
       id: cartId,
-      data,
+      data: parsed.data,
       depth: 2,
     })
 

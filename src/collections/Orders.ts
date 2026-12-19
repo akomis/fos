@@ -1,4 +1,5 @@
 import type { CollectionConfig } from 'payload'
+import { fromCents, toCents } from '../lib/payments'
 import { sendOrderConfirmationEmail, sendOrderShippedEmail } from '../email/sendOrderEmails'
 
 export const Orders: CollectionConfig = {
@@ -6,11 +7,20 @@ export const Orders: CollectionConfig = {
   admin: {
     group: 'Store',
     useAsTitle: 'displayId',
-    defaultColumns: ['displayId', 'email', 'total', 'status', 'createdAt'],
+    defaultColumns: [
+      'displayId',
+      'email',
+      'total',
+      'amountRefunded',
+      'netTotal',
+      'status',
+      'createdAt',
+    ],
   },
   access: {
     read: ({ req }) => !!req.user,
-    create: () => true,
+    // Orders are created by the Stripe webhook through the Local API
+    create: ({ req }) => !!req.user,
     update: ({ req }) => !!req.user,
     delete: ({ req }) => !!req.user,
   },
@@ -113,6 +123,43 @@ export const Orders: CollectionConfig = {
           admin: {
             readOnly: true,
             width: '25%',
+          },
+        },
+      ],
+    },
+    // Payment row: what Stripe actually charged and refunded
+    {
+      type: 'row',
+      fields: [
+        {
+          name: 'amountCharged',
+          label: 'Charged (€)',
+          type: 'number',
+          admin: {
+            readOnly: true,
+            width: '33%',
+            description: 'Amount charged by Stripe',
+          },
+        },
+        {
+          name: 'amountRefunded',
+          label: 'Refunded (€)',
+          type: 'number',
+          defaultValue: 0,
+          admin: {
+            readOnly: true,
+            width: '33%',
+            description: 'Synced from Stripe refunds',
+          },
+        },
+        {
+          name: 'netTotal',
+          label: 'Net Total (€)',
+          type: 'number',
+          admin: {
+            readOnly: true,
+            width: '33%',
+            description: 'Charged minus refunded',
           },
         },
       ],
@@ -262,10 +309,17 @@ export const Orders: CollectionConfig = {
   ],
   hooks: {
     beforeChange: [
-      async ({ data, operation, req }) => {
+      async ({ data, operation, originalDoc, req }) => {
         if (operation === 'create' && data) {
           const count = await req.payload.count({ collection: 'orders' })
           data.displayId = `ORD-${(count.totalDocs + 1).toString().padStart(5, '0')}`
+        }
+        if (data) {
+          // Orders without a synced payment fall back to the order total
+          const charged =
+            data.amountCharged ?? originalDoc?.amountCharged ?? data.total ?? originalDoc?.total
+          const refunded = data.amountRefunded ?? originalDoc?.amountRefunded
+          data.netTotal = fromCents(toCents(charged) - toCents(refunded))
         }
         return data
       },

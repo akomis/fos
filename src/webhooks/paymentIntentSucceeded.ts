@@ -1,5 +1,7 @@
 import type { StripeWebhookHandler } from "@payloadcms/plugin-stripe/types";
 import type Stripe from "stripe";
+import * as Sentry from "@sentry/nextjs";
+import { fromCents, toCents } from "../lib/payments";
 
 export const paymentIntentSucceeded: StripeWebhookHandler<{
   data: { object: Stripe.PaymentIntent };
@@ -133,6 +135,7 @@ export const paymentIntentSucceeded: StripeWebhookHandler<{
         discount: cart.discount || 0,
         shippingTotal: cart.shippingTotal || 0,
         total: cart.total || 0,
+        amountCharged: fromCents(paymentIntent.amount_received),
         couponCode: couponCode || "",
         stripePaymentIntentId: paymentIntent.id,
         status: "confirmed",
@@ -141,6 +144,13 @@ export const paymentIntentSucceeded: StripeWebhookHandler<{
     });
 
     payload.logger.info(`Created order ${order.displayId} from webhook`);
+
+    // The customer has already paid, so keep the order but raise the alarm.
+    if (paymentIntent.amount_received !== toCents(order.total)) {
+      const message = `Order ${order.displayId} total is ${order.total} EUR but Stripe charged ${fromCents(paymentIntent.amount_received)} EUR`;
+      payload.logger.error(message);
+      Sentry.captureMessage(message, "error");
+    }
 
     // Increment coupon usage count
     if (couponId) {

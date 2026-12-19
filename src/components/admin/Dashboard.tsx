@@ -1,4 +1,5 @@
 import { getPayloadClient } from '@/lib/payload'
+import type { Order } from '@/payload-types'
 import { Gutter } from '@payloadcms/ui'
 import {
   AlertCircle,
@@ -15,6 +16,9 @@ import Link from 'next/link'
 import type { LucideIcon } from 'lucide-react'
 import { OrdersChart } from './OrdersChart'
 import { FulfillmentButton } from './FulfillmentButton'
+
+// Orders not yet synced with Stripe have no net total
+const getNetTotal = (order: Order) => order.netTotal ?? order.total ?? 0
 
 export default async function Dashboard() {
   const payload = await getPayloadClient()
@@ -66,7 +70,7 @@ export default async function Dashboard() {
     },
   })
 
-  const totalRevenue = allOrders.docs.reduce((sum, order) => sum + (order.total || 0), 0)
+  const totalRevenue = allOrders.docs.reduce((sum, order) => sum + getNetTotal(order), 0)
 
   // Aggregate orders by day for chart
   const ordersByDay = allOrders.docs.reduce(
@@ -77,7 +81,7 @@ export default async function Dashboard() {
       if (!acc[dayKey]) {
         acc[dayKey] = { date: dayKey, total: 0, timestamp }
       }
-      acc[dayKey].total += order.total || 0
+      acc[dayKey].total += getNetTotal(order)
       return acc
     },
     {} as Record<string, { date: string; total: number; timestamp: number }>
@@ -217,8 +221,13 @@ export default async function Dashboard() {
                   <span className="text-sm text-[var(--theme-elevation-500)]">
                     {new Date(order.createdAt).toLocaleDateString()}
                   </span>
+                  {(order.amountRefunded ?? 0) > 0 && (
+                    <span className="text-sm text-[var(--theme-elevation-500)]">
+                      €{order.amountRefunded?.toFixed(2)} refunded
+                    </span>
+                  )}
                   <span className="font-medium text-[var(--theme-elevation-800)]">
-                    €{order.total?.toFixed(2)}
+                    €{getNetTotal(order).toFixed(2)}
                   </span>
                   <FulfillmentButton orderId={String(order.id)} />
                 </div>

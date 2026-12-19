@@ -15,15 +15,13 @@ export const paymentIntentFailed: StripeWebhookHandler<{
   payload.logger.info(`Processing payment_intent.payment_failed for cart ${cartId}`)
 
   try {
-    // Update cart to reflect failed payment
+    // Keep the payment intent on the cart: after a decline it stays payable and
+    // the checkout page still holds it, so its amount must keep following the cart.
     await payload.update({
       collection: 'carts',
       id: cartId,
       data: {
         paymentStatus: 'failed',
-        // Clear payment intent so user can retry
-        stripePaymentIntentId: '',
-        stripeClientSecret: '',
       },
     })
 

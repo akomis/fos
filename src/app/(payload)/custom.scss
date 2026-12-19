@@ -8,3 +8,33 @@
   --chart-4: 280 65% 60%;
   --chart-5: 340 75% 55%;
 }
+
+/*
+ * Read-only fields: keep Payload's grey background but use full-contrast text.
+ * --theme-elevation-1000 is black in the light theme and white in the dark theme.
+ */
+.field-type {
+  input:disabled,
+  textarea:disabled,
+  .rs--is-disabled .rs__control,
+  .rs--is-disabled .rs__single-value,
+  .rs--is-disabled .rs__multi-value__label {
+    color: var(--theme-elevation-1000);
+  }
+
+  /* Safari dims disabled inputs through text-fill-color */
+  input:disabled,
+  textarea:disabled {
+    -webkit-text-fill-color: var(--theme-elevation-1000);
+  }
+
+  /* Keep placeholders muted so empty fields don't look filled in */
+  input:disabled::placeholder,
+  textarea:disabled::placeholder {
+    -webkit-text-fill-color: var(--theme-elevation-400);
+  }
+
+  .rs--is-disabled .rs__placeholder {
+    color: var(--theme-elevation-400);
+  }
+}

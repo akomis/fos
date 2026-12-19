@@ -29,7 +29,7 @@ import {
 } from "@stripe/react-stripe-js";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Image from "next/image";
-import { useContext, useEffect, useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 
@@ -241,19 +241,13 @@ const CustomerForm = () => {
 
       const { cart: updatedCart } = await store.cart.retrieve();
 
-      if (
-        updatedCart?.stripeClientSecret &&
-        updatedCart?.stripePaymentIntentId
-      ) {
-        setCart(updatedCart);
-      } else {
-        const paymentData = await store.cart.createPaymentIntent();
-        setCart({
-          ...updatedCart,
-          stripeClientSecret: paymentData.client_secret,
-          stripePaymentIntentId: paymentData.payment_intent_id,
-        });
-      }
+      // Creates the payment intent, or brings an existing one up to date
+      const paymentData = await store.cart.createPaymentIntent();
+      setCart({
+        ...updatedCart,
+        stripeClientSecret: paymentData.client_secret,
+        stripePaymentIntentId: paymentData.payment_intent_id,
+      });
     } catch (e: unknown) {
       toast({
         title: "Error with customer registration",
@@ -546,6 +540,15 @@ const CheckoutForm = () => {
       ? (cart.coupon as Coupon)
       : null;
 
+  // The server moves the payment intent along with the cart total; have the
+  // payment element (and any wallet sheet) pick up the new amount.
+  const elementsTotal = useRef(cart?.total);
+  useEffect(() => {
+    if (!elements || elementsTotal.current === cart?.total) return;
+    elementsTotal.current = cart?.total;
+    void elements.fetchUpdates();
+  }, [elements, cart?.total]);
+
   const handleApplyCoupon = async () => {
     if (!couponCode.trim() || !cart) return;
     setCouponLoading(true);
@@ -610,6 +613,40 @@ const CheckoutForm = () => {
       toast({
         title: "Error with payment",
         description: submitError.message,
+        variant: "destructive",
+      });
+      setIsLoading(false);
+      return;
+    }
+
+    // Only charge the total shown on this page. The cart may have changed
+    // elsewhere, e.g. in another tab.
+    try {
+      const paymentData = await store.cart.createPaymentIntent();
+      const isSamePayment =
+        paymentData.payment_intent_id === cart.stripePaymentIntentId;
+      const isSameAmount =
+        paymentData.amount === Math.round((cart.total ?? 0) * 100);
+
+      if (!isSamePayment || !isSameAmount) {
+        const { cart: latestCart } = await store.cart.retrieve();
+        setCart({
+          ...latestCart,
+          stripeClientSecret: paymentData.client_secret,
+          stripePaymentIntentId: paymentData.payment_intent_id,
+        });
+        toast({
+          title: "Your order was updated",
+          description:
+            "You have not been charged. Please review the total and try again.",
+        });
+        setIsLoading(false);
+        return;
+      }
+    } catch (verifyError: unknown) {
+      toast({
+        title: "Error with payment",
+        description: (verifyError as Error).message,
         variant: "destructive",
       });
       setIsLoading(false);
@@ -780,7 +817,9 @@ const CheckoutForm = () => {
             className="w-full font-bold tracking-widest text-2xl"
             size={"lg"}
             type="submit"
-            disabled={!cart?.items?.length || !stripe || !elements}
+            disabled={
+              !cart?.items?.length || !stripe || !elements || isLoading
+            }
           >
             {isLoading ? <Spinner /> : "PAY NOW"}
           </Button>
@@ -843,6 +882,7 @@ export default function CheckoutContent() {
           <div className="order-1 lg:order-2">
             {clientSecret ? (
               <Elements
+                key={clientSecret}
                 stripe={stripePromise}
                 options={{
                   clientSecret: clientSecret,

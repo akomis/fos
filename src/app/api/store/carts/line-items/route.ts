@@ -17,6 +17,12 @@ export async function POST(request: NextRequest) {
     const payload = await getPayloadClient()
     const { productId, quantity = 1 } = await request.json()
 
+    // Fractions would scale the price down
+    if (!Number.isInteger(quantity) || quantity < 1) {
+      log.warn('Invalid line item quantity', { cartId, productId, quantity })
+      return NextResponse.json({ error: 'Invalid quantity' }, { status: 400 })
+    }
+
     log.debug('Adding line item', { cartId, productId, quantity })
 
     // Get current cart

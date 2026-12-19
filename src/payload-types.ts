@@ -223,6 +223,18 @@ export interface Order {
   shippingTotal: number;
   total: number;
   /**
+   * Amount charged by Stripe
+   */
+  amountCharged?: number | null;
+  /**
+   * Synced from Stripe refunds
+   */
+  amountRefunded?: number | null;
+  /**
+   * Charged minus refunded
+   */
+  netTotal?: number | null;
+  /**
    * Applied coupon code (if any)
    */
   couponCode?: string | null;
@@ -569,6 +581,9 @@ export interface OrdersSelect<T extends boolean = true> {
   discount?: T;
   shippingTotal?: T;
   total?: T;
+  amountCharged?: T;
+  amountRefunded?: T;
+  netTotal?: T;
   couponCode?: T;
   items?:
     | T

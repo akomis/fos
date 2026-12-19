@@ -18,6 +18,7 @@
     "migrate": "payload migrate",
     "migrate:create": "payload migrate:create",
     "migrate:fresh": "payload migrate:fresh",
+    "orders:sync-payments": "payload run src/scripts/sync-order-payments.ts",
     "stripe:test": "stripe listen --forward-to localhost:3000/api/stripe/webhooks"
   },
   "dependencies": {
