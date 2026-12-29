@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { getPayloadClient } from '@/lib/payload'
 import { getCartSession } from '@/lib/session'
 import { logger } from '@/lib/logger'
+import { isPurchasable } from '@/lib/cartAvailability'
 import { getStripe, isUnusablePaymentIntentError, toCents } from '@/lib/payments'
 import type Stripe from 'stripe'
 
@@ -45,6 +46,17 @@ export async function POST() {
     if (!cart.items || cart.items.length === 0) {
       log.warn('Cart is empty for payment', { cartId })
       return NextResponse.json({ error: 'Cart is empty' }, { status: 400 })
+    }
+
+    const unavailable = cart.items.flatMap((item) =>
+      typeof item.product === 'object' && !isPurchasable(item.product) ? [item.product.title] : [],
+    )
+    if (unavailable.length > 0) {
+      log.warn('Cart has unavailable items for payment', { cartId, unavailable })
+      return NextResponse.json(
+        { error: `No longer available: ${unavailable.join(', ')}` },
+        { status: 409 },
+      )
     }
 
     if (!cart.shippingOption) {

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { getPayloadClient } from '@/lib/payload'
 import { getCartSession, setCartSession, clearCartSession } from '@/lib/session'
 import { logger } from '@/lib/logger'
+import { isPurchasable } from '@/lib/cartAvailability'
 import { z } from 'zod'
 
 const addressSchema = z.object({
@@ -11,7 +12,8 @@ const addressSchema = z.object({
   city: z.string().max(200).optional(),
   postalCode: z.string().max(20).optional(),
   countryCode: z.string().max(2).optional(),
-  phone: z.string().max(30).optional(),
+  // Same rule as the checkout form: at least 8 digits, optional '+' prefix
+  phone: z.string().max(30).regex(/^\+?\d{8,}$/).optional(),
 })
 
 // The only cart fields a customer may set directly. Everything else (items,
@@ -47,15 +49,21 @@ export async function GET() {
       depth: 2,
     })
 
-    // Check for sold out items and remove them from the cart
-    if (cart.items && cart.items.length > 0) {
+    // Titles of the items removed below, so the store can tell the customer
+    let removedItems: string[] = []
+
+    // Remove items that are sold out or no longer published. A paid cart is
+    // left alone: its own purchase is what sold the items out.
+    if (!cart.completedAt && cart.items && cart.items.length > 0) {
       const unavailableIndices: number[] = []
+      const unavailableTitles: string[] = []
 
       cart.items.forEach((item, index) => {
         const product = typeof item.product === 'object' ? item.product : null
-        if (product && (product.inventory ?? 1) === 0) {
+        if (product && !isPurchasable(product)) {
           unavailableIndices.push(index)
-          log.info('Removing sold out item from cart', {
+          unavailableTitles.push(product.title)
+          log.info('Removing unavailable item from cart', {
             cartId,
             productId: String(product.id),
             productTitle: product.title,
@@ -82,21 +90,23 @@ export async function GET() {
             depth: 2,
           })
 
-          log.info('Removed sold out items from cart', {
+          removedItems = unavailableTitles
+
+          log.info('Removed unavailable items from cart', {
             cartId,
             removedCount: unavailableIndices.length,
           })
         } catch (updateError) {
           // The payment intent could not follow the change (Stripe unreachable,
           // or the cart was just paid). Keep the session and the cart as is.
-          log.error('Failed to remove sold out items from cart', { cartId }, updateError)
+          log.error('Failed to remove unavailable items from cart', { cartId }, updateError)
         }
       }
     }
 
     log.debug('Cart retrieved successfully', { cartId })
 
-    return NextResponse.json({ cart })
+    return NextResponse.json({ cart, removedItems })
   } catch (error) {
     log.error('Failed to fetch cart', {}, error)
     // Clear invalid session

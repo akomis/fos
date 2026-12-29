@@ -316,7 +316,8 @@ export const store = {
       });
     },
 
-    async retrieve(): Promise<{ cart: Cart }> {
+    /** `removedItems`: titles the server just removed as unavailable. */
+    async retrieve(): Promise<{ cart: Cart; removedItems?: string[] }> {
       return storeApi(`${API_BASE}/carts`, {
         operation: "cart.retrieve",
       });

@@ -1,4 +1,5 @@
 import type { CollectionConfig } from 'payload'
+import { removeProductFromCarts } from '../lib/removeProductFromCarts'
 
 export const Products: CollectionConfig = {
   slug: 'products',
@@ -141,6 +142,7 @@ export const Products: CollectionConfig = {
     },
   ],
   hooks: {
+    beforeDelete: [removeProductFromCarts],
     beforeChange: [
       ({ data }) => {
         if (data?.title) {

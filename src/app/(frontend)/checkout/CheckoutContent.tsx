@@ -15,6 +15,7 @@ import { Input } from "@/components/ui/input";
 import { toast } from "@/hooks/use-toast";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { getRemovedTitles, notifyRemovedItems } from "@/lib/cartChanges";
 import { CountryCode } from "@/lib/countries";
 import { CartItem, Coupon, Product, ShippingOption, store } from "@/lib/store";
 import { stripePromise } from "@/lib/stripe";
@@ -240,6 +241,16 @@ const CustomerForm = () => {
       });
 
       const { cart: updatedCart } = await store.cart.retrieve();
+
+      // Let the customer review what is left before moving on to payment
+      if (notifyRemovedItems(getRemovedTitles(cart, updatedCart))) {
+        setCart({
+          ...updatedCart,
+          stripeClientSecret: undefined,
+          stripePaymentIntentId: undefined,
+        });
+        return;
+      }
 
       // Creates the payment intent, or brings an existing one up to date
       const paymentData = await store.cart.createPaymentIntent();
@@ -622,6 +633,19 @@ const CheckoutForm = () => {
     // Only charge the total shown on this page. The cart may have changed
     // elsewhere, e.g. in another tab.
     try {
+      // Items may have been sold, archived or deleted since the page loaded
+      const { cart: currentCart } = await store.cart.retrieve();
+      if (
+        notifyRemovedItems(
+          getRemovedTitles(cart, currentCart),
+          "You have not been charged.",
+        )
+      ) {
+        setCart(currentCart);
+        setIsLoading(false);
+        return;
+      }
+
       const paymentData = await store.cart.createPaymentIntent();
       const isSamePayment =
         paymentData.payment_intent_id === cart.stripePaymentIntentId;

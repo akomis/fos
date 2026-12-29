@@ -1,8 +1,9 @@
 "use client"
 
 import { clearCheckoutFormStorage } from "@/components/Basket"
+import { getRemovedTitles, notifyRemovedItems } from "@/lib/cartChanges"
 import { store, Cart } from "@/lib/store"
-import React, { createContext, useEffect, useMemo, useState } from "react"
+import React, { createContext, useEffect, useMemo, useRef, useState } from "react"
 
 type Props = {
   children: React.ReactNode
@@ -82,9 +83,10 @@ export const CartProvider = ({ children }: Props) => {
     // Try to retrieve existing cart from session cookie
     store.cart
       .retrieve()
-      .then(({ cart }) => {
+      .then(({ cart, removedItems }) => {
         logCart.debug('Cart retrieved successfully', { cartId: cart.id, itemCount: cart.items?.length })
         setCart(cart)
+        notifyRemovedItems(removedItems ?? [])
         setInitialized(true)
       })
       .catch((retrieveError) => {
@@ -107,6 +109,35 @@ export const CartProvider = ({ children }: Props) => {
           })
       })
   }, [initialized])
+
+  const cartRef = useRef(cart)
+  useEffect(() => {
+    cartRef.current = cart
+  }, [cart])
+
+  // Products can be sold, archived or deleted while they sit in the basket, so
+  // check with the server each time it is opened.
+  useEffect(() => {
+    const shown = cartRef.current
+    if (!basketOpen || !shown?.items?.length) return
+
+    store.cart
+      .retrieve()
+      .then(({ cart: latest }) => {
+        // The customer changed the cart in the meantime; this answer is stale.
+        if (cartRef.current !== shown) return
+        const removed = getRemovedTitles(shown, latest)
+        if (removed.length === 0) return
+        // Keep the payment step as it is: checkout verifies it before charging.
+        setCart({
+          ...latest,
+          stripeClientSecret: shown.stripeClientSecret,
+          stripePaymentIntentId: shown.stripePaymentIntentId,
+        })
+        notifyRemovedItems(removed)
+      })
+      .catch((error) => logCart.error('Failed to check basket availability', error))
+  }, [basketOpen])
 
   const resetCart = async () => {
     logCart.debug('Resetting cart')
